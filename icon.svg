@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="112" fill="#0f766e" />
+  <g transform="translate(-8, 0)">
+    <!-- Liquid inside glass -->
+    <path
+      d="M192 254 Q224 242 256 254 T320 254 L308 352 Q306 364 294 364 L218 364 Q206 364 204 352 Z"
+      fill="#5eead4"
+      fill-opacity="0.4"
+    />
+    <!-- Glass outline -->
+    <path
+      d="M174 146 L338 146 L312 354 Q309 370 293 370 L219 370 Q203 370 200 354 Z"
+      fill="none"
+      stroke="#ffffff"
+      stroke-width="20"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+    <!-- Measurement ticks -->
+    <line x1="212" y1="202" x2="240" y2="202" stroke="#ccfbf1" stroke-width="14" stroke-linecap="round" />
+    <line x1="216" y1="244" x2="250" y2="244" stroke="#ccfbf1" stroke-width="14" stroke-linecap="round" />
+    <line x1="220" y1="286" x2="242" y2="286" stroke="#ccfbf1" stroke-width="14" stroke-linecap="round" />
+    <!-- Timer badge -->
+    <circle cx="332" cy="326" r="58" fill="#0f766e" stroke="#ffffff" stroke-width="18" />
+    <polyline
+      points="332,296 332,326 354,338"
+      fill="none"
+      stroke="#ffffff"
+      stroke-width="16"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+  </g>
+</svg>
