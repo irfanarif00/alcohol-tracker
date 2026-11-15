@@ -1,22 +1,34 @@
 # Alcohol Consumption Tracker
 
-A lightweight web app for logging how much alcohol (in ml) people drink and warning them to space out their drinks. Built for a shared device (e.g. a kiosk at an event or venue): each person is identified by a free-text **User ID**, and all data is stored locally in the browser — there is no backend, account system, or server.
+A lightweight Progressive Web App (PWA) for logging how much alcohol people drink and warning them to space out their drinks. Works standalone offline via `localStorage` or synced across multiple devices via an optional **Supabase** backend.
 
 ## Features
 
+- **Installable PWA** — installable on iOS (Add to Home Screen) and Android/desktop, with offline app-shell caching (`public/sw.js`).
 - **Per-user tracking** — enter a User ID with substring autocomplete; load an existing user or create a new one.
-- **Log drinks** — record an amount in ml, timestamped automatically.
+- **Log drinks** — record an amount with quick-preset buttons, timestamped automatically.
 - **Waiting-time warning** — set the minutes to wait between drinks (default 60); a warning shows if a user tries to drink too soon.
-- **Statistics** — total consumption, consumption in the last 2 hours, and time since last drink.
-- **CSV export** — download a single user's records, or all users' data with per-user and grand totals.
+- **Statistics** — total consumption, consumption in the last 2 hours, time since last drink, and a 6-hour rolling bar chart.
+- **Multi-device Cloud Sync (optional)** — connect multiple devices to a Supabase project in Settings using a shared **Room Code** and **Passphrase** to sync drink records and wait thresholds in real time.
+- **Encrypted backup & import** — download or restore AES-256-GCM encrypted `.json` backups.
 
 ## Tech stack
 
 - [Vite](https://vitejs.dev/) + [React 18](https://react.dev/)
 - [Tailwind CSS](https://tailwindcss.com/) (with dark mode)
+- [@supabase/supabase-js](https://supabase.com/docs/reference/javascript/introduction) for optional multi-device sync & Realtime
 - [date-fns](https://date-fns.org/) for time calculations
 - [lucide-react](https://lucide.dev/) for icons
-- Data persisted in the browser's `localStorage`
+- Data persisted locally in `localStorage` (and optionally synced to Supabase Postgres)
+
+## Multi-device sync setup (Supabase)
+
+1. Create a Supabase project (or use an existing one).
+2. Open **SQL Editor** in your Supabase dashboard and execute [`supabase/schema.sql`](supabase/schema.sql) (also viewable/copyable inside the app under **Settings → Cloud Sync → ?**).
+3. In the app, open **Settings → Cloud Sync (Supabase)** and enter:
+   - **Project URL** and **Publishable / Anon Key** (from **Project Settings → API Keys**)
+   - A shared **Room Code** and **Room Passphrase**
+4. Repeat step 3 with the same credentials, Room Code, and Passphrase on every device you want to sync.
 
 ## Getting started
 

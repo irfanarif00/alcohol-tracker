@@ -34,16 +34,17 @@ There is **no test framework** configured — no test runner, no test files, no 
 
 ## Architecture
 
-A client-only single-page app: **Vite + React 18 + Tailwind CSS**. There is **no backend** — all state persists in the browser's `localStorage`. The entire application lives in **`src/App.jsx`** (a single component plus module-level helper functions); `src/main.jsx` is just the React mount point.
+A client-only single-page PWA: **Vite + React 18 + Tailwind CSS** (with optional **Supabase** multi-device Cloud Sync). By default there is **no backend** — all state persists in the browser's `localStorage`; when Cloud Sync is configured in Settings, drink records and waiting-time thresholds also sync with Supabase Postgres and Realtime. The entire application lives in **`src/App.jsx`** (a single component plus module-level helper functions); `src/main.jsx` is the React mount point and service worker registrar (`public/sw.js`).
 
 ### Key dependencies
 
 | Package | Purpose |
 |---|---|
 | `react` / `react-dom` ^18 | UI framework |
+| `@supabase/supabase-js` | Optional multi-device Postgres + Realtime sync |
 | `tailwindcss` | Utility-first styling (`darkMode: 'class'`) |
 | `date-fns` | All time arithmetic |
-| `lucide-react` | Icons (Download, Settings, Eye, EyeOff, …) |
+| `lucide-react` | Icons (Download, Settings, Cloud, Eye, EyeOff, …) |
 | `recharts` ^3.9 | 6-hour consumption bar chart |
 | `vite` | Build tool |
 | `gh-pages` | Deploy script |
@@ -57,6 +58,8 @@ A client-only single-page app: **Vite + React 18 + Tailwind CSS**. There is **no
 | `almostReadyPct` | integer 1–99 | % of wait remaining at which warning turns yellow (default 11) |
 | `confirmPct` | integer 1–99 | % of wait remaining at which a confirmation popup appears (default 89) |
 | `theme` | `'light'` \| `'dark'` | Persisted theme preference |
+| `supabaseConfig` | `{ enabled: boolean, url: string, anonKey: string, roomCode: string, passphrase: string }` | Optional Supabase Cloud Sync configuration |
+| `supabaseLastResetAt` | `{ [roomId: string]: ISOString }` | Tracks the latest remote `reset_at` timestamp seen per room |
 
 All reads/writes go through helpers at the top of `App.jsx`:
 - `getStoredUsers()` / `saveUsers(users)`
@@ -98,10 +101,16 @@ The single `App` component drives everything via local React state:
 - Adjust waiting time (minutes).
 - Adjust Almost Ready threshold % and Confirm threshold %.
 - Toggle light/dark theme.
+- **Cloud Sync (Supabase)** — connect multiple devices via Project URL, Publishable/Anon Key, Room Code, and Passphrase (`deriveRoomId` derives a 64-char hex `x-room-id` header via PBKDF2-SHA256 for room-scoped RLS). Includes a "?" setup modal with copyable SQL matching `supabase/schema.sql`.
 - Download encrypted backup (see below).
 - Import encrypted backup (see below).
 - Reset to Defaults — restores all settings to defaults (with confirmation popup).
 - Reset Data — wipes all user records from localStorage (with confirmation popup).
+
+**PWA Support**
+- `public/manifest.webmanifest` (relative `./` scope/start_url for `/alcohol-tracker/` and `/` compatibility), `public/icon.svg`, `public/apple-touch-icon.png` (180x180 opaque), `public/pwa-192x192.png`, `public/pwa-512x512.png`, and `public/pwa-maskable-512x512.png`.
+- `public/sw.js` caches the app shell + parsed Vite assets and provides offline navigation fallback; registered in `src/main.jsx`.
+- Header includes an install button driven by `navigator.install()` / `beforeinstallprompt` (hidden when unsupported or standalone).
 
 **Encrypted backup export**
 - Two passphrase fields (must match); each has an eye-toggle to reveal/hide.
@@ -141,6 +150,7 @@ const inputCls = 'w-full min-w-0 rounded-xl border border-gray-300 bg-white px-4
 | z-[60] | Encrypt prompt | `showEncryptPrompt` |
 | z-[60] | Import modal | `showImport` |
 | z-[60] | Encryption help | `showEncryptHelp` |
+| z-[60] | Supabase setup help | `showSupabaseHelp` |
 | (inline) | "Add another drink?" confirm | `showConfirm` |
 
 ### Deployment

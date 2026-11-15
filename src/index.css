@@ -9,7 +9,16 @@ html {
 
 body {
   /* Smooth the light/dark theme switch */
+  background-color: #f3f4f6;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
   transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.dark body {
+  background-color: #030712;
 }
 
 /* Mobile optimizations */
