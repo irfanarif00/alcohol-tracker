@@ -79,13 +79,12 @@ The single `App` component drives everything via local React state:
 - Free-text search with substring-match autocomplete dropdown.
 - A-Z letter tabs + scrollable name chips above the search bar let staff tap a name directly.
 - Search is case-insensitive; IDs stored as lowercase.
-- Searching an unknown name offers "Add name only" (no drink) alongside the one-tap tracking button.
 - After selecting a name the dropdown closes and `justRecorded` is reset to `false`.
 
 **Quick start**
 - The "Quick start new guest" button creates a user with a generated alliterative "adjective animal" name (`generateGuestName`, word lists in `GUEST_NAME_WORDS`), logs `QUICK_START_AMOUNT` (1) drink and starts the waiting timer in one tap.
 - Names never collide with existing IDs, and unused animals are preferred.
-- Typing a name nobody has into the search box shows an "Add <name> · track 1 drink" button that does the same for that name.
+- Typing a name nobody has into the search box shows an "Add <name> · track 1 drink" button that does the same for that name. Below it, "Add name only" creates the user without a drink. Both appear while typing, with no need to press Search.
 
 **Deleting a user**
 - A "Delete user" button at the bottom of the page (only when a user is selected) opens a confirmation popup (`deleteTarget`).

@@ -649,7 +649,6 @@ const isStandaloneMode = () =>
 
 export default function App() {
   const [userId, setUserId] = useState('');
-  const [showNewUserPrompt, setShowNewUserPrompt] = useState(false);
   const [currentUser, setCurrentUser] = useState(null);
   const [amount, setAmount] = useState('');
   const [records, setRecords] = useState([]);
@@ -1476,10 +1475,8 @@ export default function App() {
     if (users[id]) {
       setCurrentUser(id);
       setRecords(users[id]);
-      setShowNewUserPrompt(false);
       setUserId(id);
     } else {
-      setShowNewUserPrompt(true);
       setCurrentUser(null);
       setRecords([]);
     }
@@ -1503,7 +1500,6 @@ export default function App() {
     setCurrentUser(id);
     setRecords(users[id]);
     setUserId(id);
-    setShowNewUserPrompt(false);
   };
 
   // Actually save the record
@@ -1539,7 +1535,6 @@ export default function App() {
     setUserId(id);
     setAmount('');
     setIsInputActive(false);
-    setShowNewUserPrompt(false);
     setShowConfirm(false);
     setJustRecorded(true);
     pushRecordToCloud(id, newRecord);
@@ -1632,7 +1627,6 @@ export default function App() {
     setRecords([]);
     setUserId('');
     setSuggestions([]);
-    setShowNewUserPrompt(false);
     setJustRecorded(false);
     setSelectedLetter('all');
     setResetConfirm(null);
@@ -2575,7 +2569,7 @@ export default function App() {
                   <input
                     type="text"
                     value={userId}
-                    onChange={(e) => { setUserId(e.target.value); setShowNewUserPrompt(false); setIsInputActive(true); }}
+                    onChange={(e) => { setUserId(e.target.value); setIsInputActive(true); }}
                     onFocus={(e) => { e.target.select(); setIsInputActive(true); }}
                     onBlur={() => setIsInputActive(false)}
                     placeholder="Search or add a name"
@@ -2591,10 +2585,19 @@ export default function App() {
                 </form>
 
                 {typedNewId && (
-                  <button type="button" onClick={() => handleQuickStart(typedNewId)} className={`${primaryBtn} mt-2 w-full`}>
-                    <Clock size={18} className="shrink-0" aria-hidden="true" />
-                    <span className="min-w-0 break-words">Add {typedNewId} · track {QUICK_START_AMOUNT} drink</span>
-                  </button>
+                  <div className="mt-2 space-y-2">
+                    <button type="button" onClick={() => handleQuickStart(typedNewId)} className={`${primaryBtn} w-full`}>
+                      <Clock size={18} className="shrink-0" aria-hidden="true" />
+                      <span className="min-w-0 break-words">Add {typedNewId} · track {QUICK_START_AMOUNT} drink</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCreateUser}
+                      className="w-full rounded-xl border border-gray-300 bg-white px-5 py-3 font-medium text-gray-700 transition-colors hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
+                    >
+                      Add name only
+                    </button>
+                  </div>
                 )}
 
                 {/* Suggestions dropdown */}
@@ -2616,22 +2619,6 @@ export default function App() {
                   </div>
                 )}
               </div>
-
-              {/* New User Prompt */}
-              {showNewUserPrompt && typedNewId && (
-                <div className={`${card} mb-6 p-4`}>
-                  <p className="break-words text-gray-700 dark:text-gray-200">
-                    No one called <span className="font-medium">{typedNewId}</span> yet. Track their first drink above, or add the name on its own.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={handleCreateUser}
-                    className="mt-3 w-full rounded-xl border border-gray-300 bg-white px-5 py-3 font-medium text-gray-700 transition-colors hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
-                  >
-                    Add name only
-                  </button>
-                </div>
-              )}
 
               {/* Green confirmation — only right after clicking Add Record */}
               {currentUser && justRecorded && withinWaitWindow && (
