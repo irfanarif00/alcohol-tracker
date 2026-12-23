@@ -86,7 +86,7 @@ The single `App` component drives everything via local React state:
 - Names never collide with existing IDs, and unused animals are preferred.
 
 **Deleting a user**
-- Each name chip has a trash button with a confirmation popup (`deleteTarget`).
+- A "Delete user" button at the bottom of the page (only when a user is selected) opens a confirmation popup (`deleteTarget`).
 - With Cloud Sync, `deletedUsers` (localStorage) queues the deletion, and a zero-amount row whose id contains `:deleted:` in `alcohol_tracker_records` tells other devices to remove that user's records up to that time. Sync must skip these rows when reading records.
 
 **Logging a drink**

@@ -2373,31 +2373,18 @@ export default function App() {
                   </div>
                   <div className="mt-1 flex max-h-56 flex-wrap gap-2 overflow-y-auto -mx-1 px-1 py-1">
                     {filteredUserIds.map((name) => (
-                      <div
+                      <button
                         key={name}
-                        className={`inline-flex items-stretch overflow-hidden rounded-xl transition-colors ${
+                        type="button"
+                        onClick={() => handleSearch(name)}
+                        className={`rounded-xl px-3 py-2 text-base transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
                           currentUser === name
                             ? 'bg-teal-700 text-white dark:bg-teal-600'
-                            : 'border border-gray-200 bg-white text-gray-700 hover:border-teal-400 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:border-teal-500'
+                            : 'border border-gray-200 bg-white text-gray-700 hover:border-teal-400 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:border-teal-500'
                         }`}
                       >
-                        <button
-                          type="button"
-                          onClick={() => handleSearch(name)}
-                          className="py-2 pl-3 pr-2 text-base focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-400"
-                        >
-                          {name}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDeleteTarget(name)}
-                          className={`border-l px-2.5 ${currentUser === name ? 'border-white/25' : 'border-gray-200 dark:border-gray-700'} opacity-60 transition hover:bg-red-600 hover:text-white hover:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-red-500`}
-                          title={`Delete ${name}`}
-                          aria-label={`Delete ${name}`}
-                        >
-                          <Trash2 size={15} aria-hidden="true" />
-                        </button>
-                      </div>
+                        {name}
+                      </button>
                     ))}
                   </div>
                 </div>
@@ -2589,6 +2576,18 @@ export default function App() {
               )}
             </div>
           </div>
+
+          {/* Delete the selected user — kept at the very bottom, below the records */}
+          {currentUser && (
+            <button
+              type="button"
+              onClick={() => setDeleteTarget(currentUser)}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-red-300 bg-red-50 px-5 py-3 font-medium text-red-700 transition-colors hover:bg-red-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500 dark:border-red-800/70 dark:bg-red-900/25 dark:text-red-300 dark:hover:bg-red-900/40"
+            >
+              <Trash2 size={18} aria-hidden="true" />
+              Delete user {currentUser}
+            </button>
+          )}
         </div>
       </div>
     </div>
