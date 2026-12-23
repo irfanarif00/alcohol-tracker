@@ -334,10 +334,10 @@ function DefaultDrinkControl({ value, onChange }) {
   return (
     <div className="mb-3 flex items-center justify-between gap-3">
       <label htmlFor="default-drink" className="text-sm font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-        Default drink
+        Default ml
       </label>
       <div className="flex h-11 overflow-hidden rounded-xl border border-gray-300 bg-white dark:border-gray-600 dark:bg-gray-900">
-        <button type="button" disabled={!lower} onClick={() => step(lower)} aria-label="Smaller default drink" className={stepBtn}>
+        <button type="button" disabled={!lower} onClick={() => step(lower)} aria-label="Smaller default ml" className={stepBtn}>
           <Minus size={16} aria-hidden="true" />
         </button>
         <input
@@ -357,7 +357,7 @@ function DefaultDrinkControl({ value, onChange }) {
           onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
           className="no-spinner w-16 border-x border-gray-200 bg-transparent text-center text-base tabular-nums text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-600 dark:border-gray-700 dark:text-gray-100"
         />
-        <button type="button" disabled={!higher} onClick={() => step(higher)} aria-label="Larger default drink" className={stepBtn}>
+        <button type="button" disabled={!higher} onClick={() => step(higher)} aria-label="Larger default ml" className={stepBtn}>
           <Plus size={16} aria-hidden="true" />
         </button>
       </div>
@@ -1648,7 +1648,7 @@ export default function App() {
     commitRecord();
   };
 
-  // Cancel the "add another drink?" prompt and clear the entered amount
+  // Cancel the "add another ml?" prompt and clear the entered amount
   const cancelConfirm = () => {
     setShowConfirm(false);
     setAmount('');
@@ -1862,7 +1862,7 @@ export default function App() {
     ? allUserIds
     : allUserIds.filter((id) => firstLetterOf(id) === selectedLetter);
 
-  const defaultDrinkLabel = `${defaultDrink} ${defaultDrink > 1 ? 'drinks' : 'drink'}`;
+  const defaultDrinkLabel = `${defaultDrink} ml`;
 
   // The typed name, if nobody has it yet
   const typedId = normalizeId(userId);
@@ -1928,7 +1928,7 @@ export default function App() {
               <h3 className="mb-2 text-sm font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Waiting Time</h3>
               <div className="flex items-center gap-3">
                 <NumberSetting value={waitingMinutes} min={1} onSave={handleWaitingTimeChange} label="Waiting time in minutes" />
-                <span className="text-gray-600 dark:text-gray-300">minutes between drinks</span>
+                <span className="text-gray-600 dark:text-gray-300">minutes between ml</span>
               </div>
             </div>
 
@@ -1947,7 +1947,7 @@ export default function App() {
                 <label className="flex items-center gap-3">
                   <NumberSetting value={confirmPct} min={0} max={100} onSave={handleConfirmPctChange} label="Confirm threshold percent" />
                   <span className="text-sm text-gray-600 dark:text-gray-300">
-                    <span className="font-medium text-gray-900 dark:text-gray-100">Confirm</span> a new drink when above this %
+                    <span className="font-medium text-gray-900 dark:text-gray-100">Confirm</span> a new ml when above this %
                   </span>
                 </label>
               </div>
@@ -2150,7 +2150,7 @@ export default function App() {
                 <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
                   {resetConfirm === 'data'
                     ? 'This permanently deletes all users and their records. This cannot be undone.'
-                    : `Waiting time, thresholds and default drink will return to their defaults (${DEFAULT_WAITING_MINUTES} min, ${DEFAULT_ALMOST_READY_PCT}% / ${DEFAULT_CONFIRM_PCT}%, ${DEFAULT_DRINK_AMOUNT} drink).`}
+                    : `Waiting time, thresholds and default ml will return to their defaults (${DEFAULT_WAITING_MINUTES} min, ${DEFAULT_ALMOST_READY_PCT}% / ${DEFAULT_CONFIRM_PCT}%, ${DEFAULT_DRINK_AMOUNT} ml).`}
                 </p>
               </div>
             </div>
@@ -2178,7 +2178,7 @@ export default function App() {
         </div>
       )}
 
-      {/* "Add another drink?" confirmation */}
+      {/* "Add another ml?" confirmation */}
       {showConfirm && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/40 p-4 backdrop-blur-sm"
@@ -2188,9 +2188,9 @@ export default function App() {
             <div className="mb-5 flex gap-3">
               <AlertTriangle className="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" size={22} />
               <div>
-                <h2 className="font-serif text-xl font-semibold text-gray-900 dark:text-white">Add another drink?</h2>
+                <h2 className="font-serif text-xl font-semibold text-gray-900 dark:text-white">Add another ml?</h2>
                 <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
-                  It's recommended to wait until <span className="font-medium text-gray-900 dark:text-gray-100">{nextAllowedTime}</span> (about {waitingTimeNeeded} min from now) before the next drink.
+                  It's recommended to wait until <span className="font-medium text-gray-900 dark:text-gray-100">{nextAllowedTime}</span> (about {waitingTimeNeeded} min from now) before the next ml.
                 </p>
               </div>
             </div>
@@ -2684,7 +2684,7 @@ export default function App() {
                   <div>
                     <p className="font-semibold">Amount recorded for <span className="text-lg">{currentUser}</span></p>
                     <p className="text-sm opacity-90">
-                      The next drink can be taken at <span className="font-medium">{nextAllowedTime}</span> (about {waitingTimeNeeded} min from now).
+                      The next ml can be taken at <span className="font-medium">{nextAllowedTime}</span> (about {waitingTimeNeeded} min from now).
                     </p>
                   </div>
                 </div>
@@ -2698,7 +2698,7 @@ export default function App() {
                     <div>
                       <p className="font-semibold">Almost ready</p>
                       <p className="text-sm opacity-90">
-                        About {waitingTimeNeeded} min left — the next drink can be taken at <span className="font-medium">{nextAllowedTime}</span>.
+                        About {waitingTimeNeeded} min left — the next ml can be taken at <span className="font-medium">{nextAllowedTime}</span>.
                       </p>
                     </div>
                   </div>
@@ -2708,7 +2708,7 @@ export default function App() {
                     <div>
                       <p className="font-semibold">Please wait</p>
                       <p className="text-sm opacity-90">
-                        About {waitingTimeNeeded} more minutes — the next drink can be taken at <span className="font-medium">{nextAllowedTime}</span>.
+                        About {waitingTimeNeeded} more minutes — the next ml can be taken at <span className="font-medium">{nextAllowedTime}</span>.
                       </p>
                     </div>
                   </div>
@@ -2785,7 +2785,7 @@ export default function App() {
                       <dd className="font-medium tabular-nums text-gray-900 dark:text-gray-100">{last2HoursConsumption.toFixed(2)} ml</dd>
                     </div>
                     <div className="flex items-baseline justify-between gap-4">
-                      <dt className="text-gray-500 dark:text-gray-400">Time since last drink</dt>
+                      <dt className="text-gray-500 dark:text-gray-400">Time since last ml</dt>
                       <dd className="font-medium text-gray-900 dark:text-gray-100">{formatElapsed(lastConsumptionTime)}</dd>
                     </div>
                   </dl>

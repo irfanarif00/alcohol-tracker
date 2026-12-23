@@ -84,9 +84,9 @@ The single `App` component drives everything via local React state:
 
 **Quick start**
 - The "Quick start new guest" button creates a user with a generated alliterative "adjective animal" name (`generateGuestName`, word lists in `GUEST_NAME_WORDS`), logs the default drink and starts the waiting timer in one tap.
-- The "Default drink" control above it (`DefaultDrinkControl`) sets that amount: type a value or step through the presets. Stored per device in `defaultDrink`, not synced.
+- The "Default ml" control above it (`DefaultDrinkControl`) sets that amount: type a value or step through the presets. Stored per device in `defaultDrink`, not synced.
 - Names never collide with existing IDs, and unused animals are preferred.
-- Typing a name nobody has into the search box shows an "Add <name> · track N drink" button that does the same for that name. Below it, "Add name only" creates the user without a drink. Both appear while typing, with no need to press Search.
+- Typing a name nobody has into the search box shows an "Add <name> · track N ml" button that does the same for that name. Below it, "Add name only" creates the user without a drink. Both appear while typing, with no need to press Search.
 
 **Deleting a user**
 - A "Delete user" button at the bottom of the page (only when a user is selected) opens a confirmation popup (`deleteTarget`).
@@ -110,7 +110,8 @@ The single `App` component drives everything via local React state:
 **Statistics panel** (visible when a user is loaded)
 - Total drinks logged.
 - Drinks in the last 2 hours (hard-coded window).
-- Time since last drink.
+- Time since last ml.
+- On-screen text always says "ml", never "drink"; ml and standard drinks are treated as the same thing here.
 - 6-hour rolling bar chart: 12 × 30-minute buckets via Recharts. Dark/light bar colours adapt to theme.
 
 **Settings modal** (gear icon, top-right)
@@ -171,7 +172,7 @@ Popups use `modalCard` (solid background), not `card`. Add new ones to `closeTop
 | z-[60] | Supabase setup help | `showSupabaseHelp` |
 | z-[60] | Rename user | `renameTarget` |
 | z-[60] | Delete user confirm | `deleteTarget` |
-| (inline) | "Add another drink?" confirm | `showConfirm` |
+| (inline) | "Add another ml?" confirm | `showConfirm` |
 
 ### Deployment
 
