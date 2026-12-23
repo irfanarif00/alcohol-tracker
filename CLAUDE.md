@@ -84,6 +84,7 @@ The single `App` component drives everything via local React state:
 **Quick start**
 - The "Quick start new guest" button creates a user with a generated alliterative "adjective animal" name (`generateGuestName`, word lists in `GUEST_NAME_WORDS`), logs `QUICK_START_AMOUNT` (1) drink and starts the waiting timer in one tap.
 - Names never collide with existing IDs, and unused animals are preferred.
+- Typing a name nobody has into the search box shows an "Add <name> · track 1 drink" button that does the same for that name.
 
 **Deleting a user**
 - A "Delete user" button at the bottom of the page (only when a user is selected) opens a confirmation popup (`deleteTarget`).

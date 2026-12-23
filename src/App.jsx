@@ -1466,12 +1466,13 @@ export default function App() {
     pushRecordToCloud(currentUser, newRecord);
   };
 
-  // Create a guest with a generated name, log one drink and start their timer
-  const handleQuickStart = () => {
+  // Log one drink for a new name and start their timer. Uses the typed name, or
+  // generates one for a guest.
+  const handleQuickStart = (name) => {
     const users = getStoredUsers();
-    const id = generateGuestName(Object.keys(users));
+    const id = name ? normalizeId(name) : generateGuestName(Object.keys(users));
     const newRecord = { timestamp: new Date().toISOString(), amount: QUICK_START_AMOUNT };
-    users[id] = [newRecord];
+    users[id] = [...(users[id] || []), newRecord];
     saveUsers(users);
     setAllUserIds(Object.keys(users).sort());
     setSelectedLetter('all');
@@ -1732,6 +1733,10 @@ export default function App() {
   const filteredUserIds = selectedLetter === 'all'
     ? allUserIds
     : allUserIds.filter((id) => firstLetterOf(id) === selectedLetter);
+
+  // The typed name, if nobody has it yet
+  const typedId = normalizeId(userId);
+  const typedNewId = typedId && !allUserIds.includes(typedId) ? typedId : null;
 
   // Chart: ml per 30-min window over the last 6 hours
   const chartData = buildRecentChartData(records);
@@ -2454,7 +2459,7 @@ export default function App() {
           <div className={hasRecords ? 'md:grid md:grid-cols-2 md:gap-6 md:items-start' : ''}>
             {/* Controls column */}
             <div>
-              <button type="button" onClick={handleQuickStart} className={`${primaryBtn} mb-6 w-full`}>
+              <button type="button" onClick={() => handleQuickStart()} className={`${primaryBtn} mb-6 w-full`}>
                 <Clock size={18} aria-hidden="true" />
                 Quick start new guest · {QUICK_START_AMOUNT} drink
               </button>
@@ -2513,6 +2518,13 @@ export default function App() {
                     Search
                   </button>
                 </div>
+
+                {typedNewId && (
+                  <button type="button" onClick={() => handleQuickStart(typedNewId)} className={`${primaryBtn} mt-2 w-full`}>
+                    <Clock size={18} className="shrink-0" aria-hidden="true" />
+                    <span className="min-w-0 break-words">Add {typedNewId} · track {QUICK_START_AMOUNT} drink</span>
+                  </button>
+                )}
 
                 {/* Suggestions dropdown */}
                 {suggestions.length > 0 && isInputActive && (
