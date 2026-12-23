@@ -445,6 +445,66 @@ const saveLastResetAtForRoom = (roomId, isoTimestamp) => {
   } catch { /* ignore */ }
 };
 
+// Per-user deletion markers, so Cloud Sync doesn't bring deleted users back.
+// Stored locally as { [roomId]: { [userId]: { at, pending } } } and in the cloud
+// as a zero-amount row in the records table whose id marks it as a deletion.
+const DELETED_USERS_KEY = 'deletedUsers';
+const DELETION_ID_TAG = ':deleted:';
+
+const isDeletionRow = (row) => String(row?.id || '').includes(DELETION_ID_TAG);
+
+const getDeletions = () => {
+  try {
+    return JSON.parse(localStorage.getItem(DELETED_USERS_KEY)) || {};
+  } catch {
+    return {};
+  }
+};
+
+const saveDeletion = (roomId, userId, at, pending) => {
+  const all = getDeletions();
+  all[roomId] = { ...all[roomId], [userId]: { at, pending } };
+  localStorage.setItem(DELETED_USERS_KEY, JSON.stringify(all));
+};
+
+// Remove a user's records up to the deletion time; anything newer is kept
+const removeUserUpTo = (users, userId, atIso) => {
+  const { [userId]: records, ...rest } = users;
+  if (!records) return users;
+  const kept = records.filter((r) => new Date(r.timestamp) > new Date(atIso));
+  return kept.length > 0 ? { ...rest, [userId]: kept } : rest;
+};
+
+// Upload deletions made on this device that the cloud doesn't have yet
+const pushPendingDeletions = async (client, roomId) => {
+  const pending = Object.entries(getDeletions()[roomId] || {}).filter(([, d]) => d.pending);
+  for (const [userId, { at }] of pending) {
+    const { error: delErr } = await client
+      .from('alcohol_tracker_records')
+      .delete()
+      .eq('room_id', roomId)
+      .eq('user_id', userId)
+      .lte('recorded_at', at);
+    if (delErr) throw delErr;
+    const { error: markErr } = await client
+      .from('alcohol_tracker_records')
+      .upsert(
+        {
+          id: `${roomId.slice(0, 16)}${DELETION_ID_TAG}${userId}`,
+          room_id: roomId,
+          user_id: userId,
+          amount: 0,
+          recorded_at: at,
+        },
+        { onConflict: 'id' }
+      );
+    if (markErr) throw markErr;
+    // Leave it pending if the user was deleted again while this was uploading
+    if (getDeletions()[roomId]?.[userId]?.at === at) saveDeletion(roomId, userId, at, false);
+  }
+  return pending.length;
+};
+
 // Derive a 64-char capability ID from Room Code + Passphrase so only devices
 // knowing both can read/write that room under x-room-id RLS.
 const deriveRoomId = async (roomCode, passphrase) => {
@@ -518,6 +578,7 @@ export default function App() {
   const [justRecorded, setJustRecorded] = useState(false);
   const [showConfig, setShowConfig] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null); // user ID awaiting delete confirmation
   const [resetConfirm, setResetConfirm] = useState(null); // null | 'defaults' | 'data'
   const [showEncryptPrompt, setShowEncryptPrompt] = useState(false);
   const [showEncryptHelp, setShowEncryptHelp] = useState(false);
@@ -633,6 +694,26 @@ export default function App() {
     }
   };
 
+  // Drop a deleted user from this device's data and from the screen
+  const removeUserLocally = (id, atIso) => {
+    const users = removeUserUpTo(getStoredUsers(), id, atIso);
+    saveUsers(users);
+    setAllUserIds(Object.keys(users).sort());
+    setSuggestions((prev) => prev.filter((name) => name !== id || users[id]));
+    if (currentUserRef.current !== id) return;
+    if (users[id]) {
+      setRecords(users[id]);
+    } else {
+      currentUserRef.current = null;
+      setCurrentUser(null);
+      setRecords([]);
+      setUserId('');
+      setAmount('');
+      setJustRecorded(false);
+      setShowConfirm(false);
+    }
+  };
+
   const syncRoomWithSupabase = async (sessionOverride = null) => {
     const session = sessionOverride || cloudSessionRef.current;
     if (!session) return;
@@ -683,6 +764,12 @@ export default function App() {
         if (initErr) throw initErr;
       }
 
+      const pushed = await pushPendingDeletions(client, roomId);
+      if (pushed > 0) {
+        session.channel.send({ type: 'broadcast', event: 'user_deleted', payload: {} }).catch(() => {});
+      }
+      const deletionsBefore = localStorage.getItem(DELETED_USERS_KEY);
+
       const remoteRows = [];
       const pageSize = 1000;
       let offset = 0;
@@ -700,10 +787,27 @@ export default function App() {
         offset += pageSize;
       }
       if (cloudSessionRef.current !== session) return;
+      // A user was deleted while we were fetching: start over with fresh data
+      if (localStorage.getItem(DELETED_USERS_KEY) !== deletionsBefore) {
+        pendingResyncRef.current = true;
+        return;
+      }
+
+      // Apply deletions made on other devices, before uploading anything
+      remoteRows.filter(isDeletionRow).forEach((row) => {
+        const key = normalizeId(row.user_id || '');
+        const at = new Date(row.recorded_at).toISOString();
+        const known = getDeletions()[roomId]?.[key];
+        if (!key || (known && new Date(known.at) >= new Date(at))) return;
+        saveDeletion(roomId, key, at, false);
+        removeUserLocally(key, at);
+      });
+      const deletionsApplied = localStorage.getItem(DELETED_USERS_KEY);
 
       const remoteUsers = {};
       const remoteIdSet = new Set();
       remoteRows.forEach((row) => {
+        if (isDeletionRow(row)) return;
         const key = normalizeId(row.user_id || '');
         if (!key) return;
         const iso = new Date(row.recorded_at).toISOString();
@@ -743,8 +847,14 @@ export default function App() {
         if (upsertErr) throw upsertErr;
       }
       if (cloudSessionRef.current !== session) return;
+      // A user was deleted while we were uploading: don't merge them back in
+      if (localStorage.getItem(DELETED_USERS_KEY) !== deletionsApplied) {
+        pendingResyncRef.current = true;
+        return;
+      }
 
-      const merged = normalizeAndMerge(localUsers, remoteUsers);
+      // Re-read so records added during the upload aren't overwritten
+      const merged = normalizeAndMerge(getStoredUsers(), remoteUsers);
       applyMergedUsers(merged);
       setSyncStatus('connected');
       setLastSyncedAt(new Date());
@@ -856,6 +966,9 @@ export default function App() {
             purgeLocalRecordsUpTo(roomId, resetAt);
             setLastSyncedAt(new Date());
           })
+          .on('broadcast', { event: 'user_deleted' }, () => {
+            if (!cancelled) syncRoomWithSupabase(activeSession);
+          })
           .on('broadcast', { event: 'bulk_sync' }, ({ payload }) => {
             if (cancelled) return;
             if (payload && payload.replaced && payload.resetAt) {
@@ -868,7 +981,9 @@ export default function App() {
             { event: '*', schema: 'public', table: 'alcohol_tracker_records', filter: `room_id=eq.${roomId}` },
             (payload) => {
               if (cancelled) return;
-              if (payload.eventType === 'INSERT' && payload.new) {
+              if (isDeletionRow(payload.new)) {
+                syncRoomWithSupabase(activeSession);
+              } else if (payload.eventType === 'INSERT' && payload.new) {
                 mergeIncomingRecord(payload.new.user_id, payload.new.recorded_at, payload.new.amount);
                 setLastSyncedAt(new Date());
               } else if (payload.eventType === 'DELETE') {
@@ -1318,6 +1433,22 @@ export default function App() {
     setShowConfirm(false);
     setJustRecorded(true);
     pushRecordToCloud(id, newRecord);
+  };
+
+  // Permanently delete one user and their records
+  const handleDeleteUser = () => {
+    const id = deleteTarget;
+    if (!id) return;
+    const at = new Date().toISOString();
+    const session = cloudSessionRef.current;
+    if (session) saveDeletion(session.roomId, id, at, true);
+    removeUserLocally(id, at);
+    // Show all names if that was the last one under the selected letter
+    if (!Object.keys(getStoredUsers()).some((name) => firstLetterOf(name) === selectedLetter)) {
+      setSelectedLetter('all');
+    }
+    setDeleteTarget(null);
+    syncRoomWithSupabase();
   };
 
   // Add new consumption record — confirm first if the last drink was very recent
@@ -2124,6 +2255,35 @@ export default function App() {
         </div>
       )}
 
+      {deleteTarget && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
+          <div role="dialog" aria-modal="true" aria-labelledby="delete-user-title" className={`${card} w-full max-w-sm bg-white p-5 dark:bg-gray-800`}>
+            <h2 id="delete-user-title" className="font-serif text-xl font-semibold text-gray-900 dark:text-white">
+              Delete {deleteTarget}?
+            </h2>
+            <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">
+              This permanently removes the name and all of its records{supabaseConfig.enabled ? ' from every synced device' : ''}. It can&apos;t be undone.
+            </p>
+            <div className="mt-4 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="flex-1 rounded-xl border border-gray-300 px-5 py-3 font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteUser}
+                className="flex-1 rounded-xl bg-red-600 px-5 py-3 font-medium text-white hover:bg-red-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="p-4 sm:p-8">
         <div className={`mx-auto ${hasRecords ? 'max-w-md md:max-w-4xl' : 'max-w-md'}`}>
           {/* Header */}
@@ -2213,18 +2373,31 @@ export default function App() {
                   </div>
                   <div className="mt-1 flex max-h-56 flex-wrap gap-2 overflow-y-auto -mx-1 px-1 py-1">
                     {filteredUserIds.map((name) => (
-                      <button
+                      <div
                         key={name}
-                        type="button"
-                        onClick={() => handleSearch(name)}
-                        className={`rounded-xl px-3 py-2 text-base transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+                        className={`inline-flex items-stretch overflow-hidden rounded-xl transition-colors ${
                           currentUser === name
                             ? 'bg-teal-700 text-white dark:bg-teal-600'
-                            : 'border border-gray-200 bg-white text-gray-700 hover:border-teal-400 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:border-teal-500'
+                            : 'border border-gray-200 bg-white text-gray-700 hover:border-teal-400 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:border-teal-500'
                         }`}
                       >
-                        {name}
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSearch(name)}
+                          className="py-2 pl-3 pr-2 text-base focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-400"
+                        >
+                          {name}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(name)}
+                          className={`border-l px-2.5 ${currentUser === name ? 'border-white/25' : 'border-gray-200 dark:border-gray-700'} opacity-60 transition hover:bg-red-600 hover:text-white hover:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-red-500`}
+                          title={`Delete ${name}`}
+                          aria-label={`Delete ${name}`}
+                        >
+                          <Trash2 size={15} aria-hidden="true" />
+                        </button>
+                      </div>
                     ))}
                   </div>
                 </div>

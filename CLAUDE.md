@@ -59,6 +59,7 @@ A client-only single-page PWA: **Vite + React 18 + Tailwind CSS** (with optional
 | `confirmPct` | integer 1–99 | % of wait remaining at which a confirmation popup appears (default 89) |
 | `theme` | `'light'` \| `'dark'` | Persisted theme preference |
 | `supabaseConfig` | `{ enabled: boolean, url: string, anonKey: string, roomCode: string, passphrase: string }` | Optional Supabase Cloud Sync configuration |
+| `deletedUsers` | `{ [roomId: string]: { [userId: string]: { at: ISOString, pending: boolean } } }` | Per-user deletions seen or awaiting upload |
 | `supabaseLastResetAt` | `{ [roomId: string]: ISOString }` | Tracks the latest remote `reset_at` timestamp seen per room |
 
 All reads/writes go through helpers at the top of `App.jsx`:
@@ -83,6 +84,10 @@ The single `App` component drives everything via local React state:
 **Quick start**
 - The "Quick start new guest" button creates a user with a generated alliterative "adjective animal" name (`generateGuestName`, word lists in `GUEST_NAME_WORDS`), logs `QUICK_START_AMOUNT` (1) drink and starts the waiting timer in one tap.
 - Names never collide with existing IDs, and unused animals are preferred.
+
+**Deleting a user**
+- Each name chip has a trash button with a confirmation popup (`deleteTarget`).
+- With Cloud Sync, `deletedUsers` (localStorage) queues the deletion, and a zero-amount row whose id contains `:deleted:` in `alcohol_tracker_records` tells other devices to remove that user's records up to that time. Sync must skip these rows when reading records.
 
 **Logging a drink**
 - Amount field accepts up to 2 decimal places.
@@ -184,5 +189,5 @@ gh auth refresh -h github.com -s workflow
 ## Notable constraints
 
 - **No data isolation** — every visitor to the same browser shares and can see all users' data. Designed for a single shared/kiosk device, not multi-tenant use.
-- **No edit/delete** — records and users cannot be removed individually (only full Reset Data wipe).
+- **No record edit/delete** — a whole user can be deleted, but not a single record.
 - **Backup export is the only portability path** — to move data to a new device, export an encrypted backup and import it on the new device.
