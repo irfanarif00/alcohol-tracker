@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { formatDistanceToNow, subHours, subMinutes, differenceInMinutes, addMinutes, format } from 'date-fns';
+import { subHours, subMinutes, addMinutes, format, isToday, isThisYear } from 'date-fns';
 import { Download, Upload, Settings, X, CheckCircle2, Clock, AlertTriangle, Sun, Moon, RotateCcw, Trash2, HelpCircle, Eye, EyeOff, Cloud, CloudOff, RefreshCw, Check, Copy, Pencil } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, LabelList } from 'recharts';
 import { createClient } from '@supabase/supabase-js';
@@ -126,8 +126,25 @@ const buildRecentChartData = (records) => {
 const getWaitingTime = (lastConsumptionTime, waitingMinutes) => {
   const now = new Date();
   const waitTimeAfterLast = addMinutes(new Date(lastConsumptionTime), waitingMinutes);
-  const waitMinutes = differenceInMinutes(waitTimeAfterLast, now);
-  return waitMinutes > 0 ? waitMinutes : 0;
+  // Round up so the wait never ends early
+  return Math.max(0, Math.ceil((waitTimeAfterLast - now) / 60000));
+};
+
+// Exact elapsed time, e.g. "56 min" or "3 h 20 min"
+const formatElapsed = (timestamp) => {
+  const minutes = Math.max(0, Math.floor((Date.now() - new Date(timestamp)) / 60000));
+  if (minutes < 1) return 'Just now';
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return minutes % 60 ? `${hours} h ${minutes % 60} min` : `${hours} h`;
+  const days = Math.floor(hours / 24);
+  return `${days} day${days === 1 ? '' : 's'}`;
+};
+
+const formatRecordTime = (timestamp) => {
+  const d = new Date(timestamp);
+  if (isToday(d)) return `Today, ${format(d, 'h:mm a')}`;
+  return format(d, isThisYear(d) ? 'MMM d, h:mm a' : 'MMM d, yyyy, h:mm a');
 };
 
 // Build the export payload: the full dataset (all users + records) as JSON.
@@ -268,10 +285,38 @@ console.log('Wrote decrypted.json');`;
 
 // Shared style tokens
 const card = 'rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-gray-700/70 dark:bg-gray-800/60';
+// Popups need a solid background; the regular dark card is see-through
+const modalCard = 'rounded-2xl border border-gray-200 bg-white shadow-xl dark:border-gray-700 dark:bg-gray-800';
 const primaryBtn =
   'inline-flex items-center justify-center gap-2 rounded-xl bg-teal-700 px-5 py-3 font-medium text-white transition-colors hover:bg-teal-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2 focus-visible:ring-offset-gray-100 dark:bg-teal-600 dark:hover:bg-teal-500 dark:focus-visible:ring-offset-gray-950';
 const inputCls =
   'w-full min-w-0 rounded-xl border border-gray-300 bg-white px-4 py-3 text-base text-gray-900 placeholder-gray-400 transition focus:border-teal-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600/50 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100 dark:placeholder-gray-500';
+
+// Number setting that can be cleared and retyped; saves on blur or Enter
+function NumberSetting({ value, min, max, onSave, label }) {
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => setDraft(String(value)), [value]);
+  const save = () => {
+    const n = parseInt(draft, 10);
+    const valid = Number.isFinite(n) && n >= min && (max === undefined || n <= max);
+    setDraft(String(valid ? n : value));
+    if (valid && n !== value) onSave(n);
+  };
+  return (
+    <input
+      type="number"
+      inputMode="numeric"
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={save}
+      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+      min={min}
+      max={max}
+      aria-label={label}
+      className={`${inputCls.replace('w-full', 'w-24 shrink-0')} tabular-nums`}
+    />
+  );
+}
 
 // Supabase multi-device Cloud Sync helpers
 const SUPABASE_CONFIG_KEY = 'supabaseConfig';
@@ -639,6 +684,7 @@ export default function App() {
   const [importError, setImportError] = useState('');
   const [importSuccess, setImportSuccess] = useState('');
   const [theme, setTheme] = useState(getInitialTheme);
+  const [, setTick] = useState(0);
   const deferredInstallPromptRef = useRef(null);
   const [canInstall, setCanInstall] = useState(() => supportsWebInstall && !isStandaloneMode());
   const [installStatus, setInstallStatus] = useState('');
@@ -1294,6 +1340,17 @@ export default function App() {
     }
   };
 
+  // Re-render regularly so the countdown, elapsed time and chart stay current
+  useEffect(() => {
+    const refresh = () => setTick((t) => t + 1);
+    const timer = setInterval(refresh, 15000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, []);
+
   // Apply theme to <html>, sync theme-color meta, and persist
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
@@ -1678,38 +1735,60 @@ export default function App() {
   };
 
   // Handle waiting time change
-  const handleWaitingTimeChange = (e) => {
-    const newTime = parseInt(e.target.value, 10);
-    if (newTime > 0) {
-      const nextSettings = { ...settingsRef.current, waitingMinutes: newTime };
-      settingsRef.current = nextSettings;
-      setWaitingMinutes(newTime);
-      saveWaitingTime(newTime);
-      pushSettingsToCloud(nextSettings);
-    }
+  const handleWaitingTimeChange = (newTime) => {
+    const nextSettings = { ...settingsRef.current, waitingMinutes: newTime };
+    settingsRef.current = nextSettings;
+    setWaitingMinutes(newTime);
+    saveWaitingTime(newTime);
+    pushSettingsToCloud(nextSettings);
   };
 
   // Handle threshold (%) changes
-  const handleAlmostReadyPctChange = (e) => {
-    const n = parseInt(e.target.value, 10);
-    if (Number.isFinite(n) && n >= 0 && n <= 100) {
-      const nextSettings = { ...settingsRef.current, almostReadyPct: n };
-      settingsRef.current = nextSettings;
-      setAlmostReadyPct(n);
-      localStorage.setItem('almostReadyPct', String(n));
-      pushSettingsToCloud(nextSettings);
-    }
+  const handleAlmostReadyPctChange = (n) => {
+    const nextSettings = { ...settingsRef.current, almostReadyPct: n };
+    settingsRef.current = nextSettings;
+    setAlmostReadyPct(n);
+    localStorage.setItem('almostReadyPct', String(n));
+    pushSettingsToCloud(nextSettings);
   };
-  const handleConfirmPctChange = (e) => {
-    const n = parseInt(e.target.value, 10);
-    if (Number.isFinite(n) && n >= 0 && n <= 100) {
-      const nextSettings = { ...settingsRef.current, confirmPct: n };
-      settingsRef.current = nextSettings;
-      setConfirmPct(n);
-      localStorage.setItem('confirmPct', String(n));
-      pushSettingsToCloud(nextSettings);
-    }
+  const handleConfirmPctChange = (n) => {
+    const nextSettings = { ...settingsRef.current, confirmPct: n };
+    settingsRef.current = nextSettings;
+    setConfirmPct(n);
+    localStorage.setItem('confirmPct', String(n));
+    pushSettingsToCloud(nextSettings);
   };
+
+  // Close the topmost popup (same as tapping its Cancel/close button)
+  const closeTopPopup = [
+    [renameTarget, () => setRenameTarget(null)],
+    [deleteTarget, () => setDeleteTarget(null)],
+    [showSupabaseHelp, () => setShowSupabaseHelp(false)],
+    [showEncryptHelp, () => setShowEncryptHelp(false)],
+    [showImport, cancelImport],
+    [showEncryptPrompt, cancelEncrypt],
+    [resetConfirm, () => setResetConfirm(null)],
+    [showConfirm, cancelConfirm],
+    [showConfig, () => setShowConfig(false)],
+  ].find(([open]) => open)?.[1];
+  const popupOpen = !!closeTopPopup;
+
+  useEffect(() => {
+    if (!closeTopPopup) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key !== 'Escape') return;
+      document.activeElement?.blur(); // saves a half-edited setting
+      closeTopPopup();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
+  // Keep the page behind a popup from scrolling
+  useEffect(() => {
+    document.body.style.overflow = popupOpen ? 'hidden' : '';
+    return () => { document.body.style.overflow = ''; };
+  }, [popupOpen]);
 
   const totalConsumption = records.reduce((sum, record) => sum + record.amount, 0);
   const last2HoursConsumption = calculateRecentConsumption(records, 2);
@@ -1754,7 +1833,7 @@ export default function App() {
           onClick={() => setShowConfig(false)}
         >
           <div
-            className={`${card} max-h-[90vh] w-full max-w-sm overflow-y-auto p-6`}
+            className={`${modalCard} max-h-[90vh] w-full max-w-sm overflow-y-auto p-6`}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-6 flex items-center justify-between">
@@ -1797,14 +1876,7 @@ export default function App() {
             <div className="mb-6">
               <h3 className="mb-2 text-sm font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Waiting Time</h3>
               <div className="flex items-center gap-3">
-                <input
-                  type="number"
-                  inputMode="numeric"
-                  value={waitingMinutes}
-                  onChange={handleWaitingTimeChange}
-                  min="1"
-                  className={`${inputCls} w-24 tabular-nums`}
-                />
+                <NumberSetting value={waitingMinutes} min={1} onSave={handleWaitingTimeChange} label="Waiting time in minutes" />
                 <span className="text-gray-600 dark:text-gray-300">minutes between drinks</span>
               </div>
             </div>
@@ -1816,29 +1888,13 @@ export default function App() {
               </h3>
               <div className="space-y-3">
                 <label className="flex items-center gap-3">
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    value={almostReadyPct}
-                    onChange={handleAlmostReadyPctChange}
-                    min="0"
-                    max="100"
-                    className={`${inputCls} w-20 tabular-nums`}
-                  />
+                  <NumberSetting value={almostReadyPct} min={0} max={100} onSave={handleAlmostReadyPctChange} label="Almost ready threshold percent" />
                   <span className="text-sm text-gray-600 dark:text-gray-300">
                     Show <span className="font-medium text-gray-900 dark:text-gray-100">“Almost ready”</span> when below this %
                   </span>
                 </label>
                 <label className="flex items-center gap-3">
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    value={confirmPct}
-                    onChange={handleConfirmPctChange}
-                    min="0"
-                    max="100"
-                    className={`${inputCls} w-20 tabular-nums`}
-                  />
+                  <NumberSetting value={confirmPct} min={0} max={100} onSave={handleConfirmPctChange} label="Confirm threshold percent" />
                   <span className="text-sm text-gray-600 dark:text-gray-300">
                     <span className="font-medium text-gray-900 dark:text-gray-100">Confirm</span> a new drink when above this %
                   </span>
@@ -2030,7 +2086,7 @@ export default function App() {
           className="fixed inset-0 z-[60] flex items-center justify-center bg-gray-900/50 p-4 backdrop-blur-sm"
           onClick={() => setResetConfirm(null)}
         >
-          <div className={`${card} w-full max-w-sm p-6`} onClick={(e) => e.stopPropagation()}>
+          <div className={`${modalCard} w-full max-w-sm p-6`} onClick={(e) => e.stopPropagation()}>
             <div className="mb-5 flex gap-3">
               <AlertTriangle
                 className={`mt-0.5 shrink-0 ${resetConfirm === 'data' ? 'text-red-600 dark:text-red-400' : 'text-amber-600 dark:text-amber-400'}`}
@@ -2077,7 +2133,7 @@ export default function App() {
           className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/40 p-4 backdrop-blur-sm"
           onClick={cancelConfirm}
         >
-          <div className={`${card} w-full max-w-sm p-6`} onClick={(e) => e.stopPropagation()}>
+          <div className={`${modalCard} w-full max-w-sm p-6`} onClick={(e) => e.stopPropagation()}>
             <div className="mb-5 flex gap-3">
               <AlertTriangle className="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" size={22} />
               <div>
@@ -2108,7 +2164,7 @@ export default function App() {
           className="fixed inset-0 z-[60] flex items-center justify-center bg-gray-900/50 p-4 backdrop-blur-sm"
           onClick={cancelEncrypt}
         >
-          <div className={`${card} w-full max-w-sm p-6`} onClick={(e) => e.stopPropagation()}>
+          <div className={`${modalCard} w-full max-w-sm p-6`} onClick={(e) => e.stopPropagation()}>
             <div className="mb-4 flex items-center justify-between">
               <h2 className="font-serif text-xl font-semibold text-gray-900 dark:text-white">Encrypt &amp; download</h2>
               <button
@@ -2185,7 +2241,7 @@ export default function App() {
           className="fixed inset-0 z-[60] flex items-center justify-center bg-gray-900/50 p-4 backdrop-blur-sm"
           onClick={cancelImport}
         >
-          <div className={`${card} w-full max-w-sm p-6`} onClick={(e) => e.stopPropagation()}>
+          <div className={`${modalCard} w-full max-w-sm p-6`} onClick={(e) => e.stopPropagation()}>
             <div className="mb-4 flex items-center justify-between">
               <h2 className="font-serif text-xl font-semibold text-gray-900 dark:text-white">Import backup</h2>
               <button
@@ -2262,7 +2318,7 @@ export default function App() {
           className="fixed inset-0 z-[60] flex items-center justify-center bg-gray-900/50 p-4 backdrop-blur-sm"
           onClick={() => setShowEncryptHelp(false)}
         >
-          <div className={`${card} max-h-[85vh] w-full max-w-lg overflow-y-auto p-6`} onClick={(e) => e.stopPropagation()}>
+          <div className={`${modalCard} max-h-[85vh] w-full max-w-lg overflow-y-auto p-6`} onClick={(e) => e.stopPropagation()}>
             <div className="mb-4 flex items-center justify-between">
               <h2 className="font-serif text-xl font-semibold text-gray-900 dark:text-white">How the encryption works</h2>
               <button
@@ -2304,7 +2360,7 @@ export default function App() {
           className="fixed inset-0 z-[60] flex items-center justify-center bg-gray-900/50 p-4 backdrop-blur-sm"
           onClick={() => setShowSupabaseHelp(false)}
         >
-          <div className={`${card} max-h-[85vh] w-full max-w-lg overflow-y-auto p-6`} onClick={(e) => e.stopPropagation()}>
+          <div className={`${modalCard} max-h-[85vh] w-full max-w-lg overflow-y-auto p-6`} onClick={(e) => e.stopPropagation()}>
             <div className="mb-4 flex items-center justify-between">
               <h2 className="font-serif text-xl font-semibold text-gray-900 dark:text-white">Supabase Cloud Sync setup</h2>
               <button
@@ -2339,8 +2395,11 @@ export default function App() {
       )}
 
       {renameTarget && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
-          <form onSubmit={handleRenameUser} role="dialog" aria-modal="true" aria-labelledby="rename-user-title" className={`${card} w-full max-w-sm bg-white p-5 dark:bg-gray-800`}>
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-gray-900/50 p-4 backdrop-blur-sm"
+          onClick={() => setRenameTarget(null)}
+        >
+          <form onSubmit={handleRenameUser} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="rename-user-title" className={`${modalCard} w-full max-w-sm p-6`}>
             <h2 id="rename-user-title" className="font-serif text-xl font-semibold text-gray-900 dark:text-white">Edit name</h2>
             <input
               type="text"
@@ -2369,9 +2428,12 @@ export default function App() {
       )}
 
       {deleteTarget && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
-          <div role="dialog" aria-modal="true" aria-labelledby="delete-user-title" className={`${card} w-full max-w-sm bg-white p-5 dark:bg-gray-800`}>
-            <h2 id="delete-user-title" className="font-serif text-xl font-semibold text-gray-900 dark:text-white">
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-gray-900/50 p-4 backdrop-blur-sm"
+          onClick={() => setDeleteTarget(null)}
+        >
+          <div onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="delete-user-title" className={`${modalCard} w-full max-w-sm p-6`}>
+            <h2 id="delete-user-title" className="font-serif text-xl font-semibold text-gray-900 break-words dark:text-white">
               Delete {deleteTarget}?
             </h2>
             <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">
@@ -2505,19 +2567,27 @@ export default function App() {
 
               {/* User ID Input with Autocomplete */}
               <div className="relative mb-6">
-                <div className="flex items-stretch gap-2">
+                <form
+                  onSubmit={(e) => { e.preventDefault(); document.activeElement?.blur(); handleSearch(); }}
+                  className="flex items-stretch gap-2"
+                >
                   <input
                     type="text"
                     value={userId}
-                    onChange={(e) => setUserId(e.target.value)}
-                    onFocus={() => setIsInputActive(true)}
-                    placeholder="Enter User ID"
+                    onChange={(e) => { setUserId(e.target.value); setShowNewUserPrompt(false); setIsInputActive(true); }}
+                    onFocus={(e) => { e.target.select(); setIsInputActive(true); }}
+                    onBlur={() => setIsInputActive(false)}
+                    placeholder="Search or add a name"
+                    aria-label="Search or add a name"
+                    autoComplete="off"
+                    autoCapitalize="none"
+                    enterKeyHint="search"
                     className={inputCls}
                   />
-                  <button onClick={() => handleSearch()} className={`${primaryBtn} shrink-0`}>
+                  <button type="submit" className={`${primaryBtn} shrink-0`}>
                     Search
                   </button>
-                </div>
+                </form>
 
                 {typedNewId && (
                   <button type="button" onClick={() => handleQuickStart(typedNewId)} className={`${primaryBtn} mt-2 w-full`}>
@@ -2528,26 +2598,36 @@ export default function App() {
 
                 {/* Suggestions dropdown */}
                 {suggestions.length > 0 && isInputActive && (
-                  <div className="absolute z-10 mt-1 w-full overflow-hidden rounded-xl border border-gray-200 bg-white shadow-lg dark:border-gray-700 dark:bg-gray-800">
-                    {suggestions.map((suggestion, index) => (
-                      <div
-                        key={index}
-                        className="cursor-pointer px-4 py-3 text-gray-800 hover:bg-gray-50 dark:text-gray-200 dark:hover:bg-gray-700"
+                  <div
+                    onMouseDown={(e) => e.preventDefault() /* keep focus so the tap registers */}
+                    className="absolute z-10 mt-1 max-h-64 w-full overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-lg dark:border-gray-700 dark:bg-gray-800"
+                  >
+                    {suggestions.map((suggestion) => (
+                      <button
+                        key={suggestion}
+                        type="button"
+                        className="block w-full break-words text-left px-4 py-3 text-gray-800 hover:bg-gray-50 dark:text-gray-200 dark:hover:bg-gray-700"
                         onClick={() => handleSuggestionClick(suggestion)}
                       >
                         {suggestion}
-                      </div>
+                      </button>
                     ))}
                   </div>
                 )}
               </div>
 
               {/* New User Prompt */}
-              {showNewUserPrompt && (
+              {showNewUserPrompt && typedNewId && (
                 <div className={`${card} mb-6 p-4`}>
-                  <p className="text-gray-700 dark:text-gray-200">User not found. Would you like to create a new user?</p>
-                  <button onClick={handleCreateUser} className={`${primaryBtn} mt-3 w-full sm:w-auto`}>
-                    Create New User
+                  <p className="break-words text-gray-700 dark:text-gray-200">
+                    No one called <span className="font-medium">{typedNewId}</span> yet. Track their first drink above, or add the name on its own.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleCreateUser}
+                    className="mt-3 w-full rounded-xl border border-gray-300 bg-white px-5 py-3 font-medium text-gray-700 transition-colors hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
+                  >
+                    Add name only
                   </button>
                 </div>
               )}
@@ -2594,16 +2674,19 @@ export default function App() {
               {currentUser && (
                 <div className={`${card} mb-6 p-5`}>
                   <h2 className="mb-3 flex flex-wrap items-center gap-x-1.5 font-serif text-xl font-semibold text-gray-900 dark:text-white">
-                    Add record <span className="font-sans text-base font-normal text-gray-500 dark:text-gray-400">· {currentUser}</span>
-                    <button
-                      type="button"
-                      onClick={openRename}
-                      className="-my-2 rounded-lg p-2 text-gray-500 transition-colors hover:bg-gray-200 hover:text-gray-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-white"
-                      title="Edit name"
-                      aria-label={`Edit name ${currentUser}`}
-                    >
-                      <Pencil size={16} aria-hidden="true" />
-                    </button>
+                    Add record
+                    <span className="inline-flex min-w-0 max-w-full items-center gap-1">
+                      <span className="min-w-0 break-words font-sans text-base font-normal text-gray-500 dark:text-gray-400">· {currentUser}</span>
+                      <button
+                        type="button"
+                        onClick={openRename}
+                        className="-my-2 shrink-0 rounded-lg p-2.5 text-gray-500 transition-colors hover:bg-gray-200 hover:text-gray-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-white"
+                        title="Edit name"
+                        aria-label={`Edit name ${currentUser}`}
+                      >
+                        <Pencil size={16} aria-hidden="true" />
+                      </button>
+                    </span>
                   </h2>
                   <form onSubmit={handleAddRecord} className="flex flex-col gap-2 sm:flex-row">
                     <input
@@ -2620,13 +2703,18 @@ export default function App() {
                       Add Record
                     </button>
                   </form>
-                  <div className="mt-3 grid grid-cols-4 gap-2 sm:grid-cols-8">
+                  <div className="mt-3 grid grid-cols-4 gap-2">
                     {AMOUNT_PRESETS.map((preset) => (
                       <button
                         key={preset}
                         type="button"
                         onClick={() => setAmount(preset.toString())}
-                        className="rounded-xl border border-gray-200 bg-gray-50 py-2.5 text-base tabular-nums text-gray-700 transition-colors hover:border-teal-400 hover:bg-white active:bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:border-teal-500 dark:hover:bg-gray-800"
+                        aria-pressed={parseFloat(amount) === preset}
+                        className={`rounded-xl border py-2.5 text-base tabular-nums transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+                          parseFloat(amount) === preset
+                            ? 'border-teal-600 bg-teal-50 font-semibold text-teal-800 dark:border-teal-500 dark:bg-teal-900/40 dark:text-teal-200'
+                            : 'border-gray-200 bg-gray-50 text-gray-700 hover:border-teal-400 hover:bg-white active:bg-gray-100 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:border-teal-500 dark:hover:bg-gray-800'
+                        }`}
                       >
                         {preset}
                       </button>
@@ -2653,7 +2741,7 @@ export default function App() {
                     </div>
                     <div className="flex items-baseline justify-between gap-4">
                       <dt className="text-gray-500 dark:text-gray-400">Time since last drink</dt>
-                      <dd className="font-medium text-gray-900 dark:text-gray-100">{formatDistanceToNow(new Date(records[records.length - 1].timestamp))}</dd>
+                      <dd className="font-medium text-gray-900 dark:text-gray-100">{formatElapsed(lastConsumptionTime)}</dd>
                     </div>
                   </dl>
 
@@ -2693,10 +2781,10 @@ export default function App() {
                   <h2 className="mb-3 font-serif text-xl font-semibold text-gray-900 dark:text-white">Records</h2>
                   <div className="md:max-h-[55vh] md:overflow-y-auto">
                     <ul className="divide-y divide-gray-200 dark:divide-gray-700">
-                      {records.map((record, index) => (
-                        <li key={index} className="flex items-baseline justify-between gap-4 py-3">
+                      {[...records].reverse().map((record, index) => (
+                        <li key={records.length - index} className="flex items-baseline justify-between gap-4 py-3">
                           <span className="font-medium tabular-nums text-gray-900 dark:text-gray-100">{record.amount.toFixed(2)} ml</span>
-                          <span className="text-sm text-gray-500 dark:text-gray-400">{new Date(record.timestamp).toLocaleString()}</span>
+                          <span className="text-sm text-gray-500 dark:text-gray-400">{formatRecordTime(record.timestamp)}</span>
                         </li>
                       ))}
                     </ul>
@@ -2713,8 +2801,8 @@ export default function App() {
               onClick={() => setDeleteTarget(currentUser)}
               className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-red-300 bg-red-50 px-5 py-3 font-medium text-red-700 transition-colors hover:bg-red-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500 dark:border-red-800/70 dark:bg-red-900/25 dark:text-red-300 dark:hover:bg-red-900/40"
             >
-              <Trash2 size={18} aria-hidden="true" />
-              Delete user {currentUser}
+              <Trash2 size={18} className="shrink-0" aria-hidden="true" />
+              <span className="min-w-0 break-words">Delete user {currentUser}</span>
             </button>
           )}
         </div>

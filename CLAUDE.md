@@ -79,6 +79,7 @@ The single `App` component drives everything via local React state:
 - Free-text search with substring-match autocomplete dropdown.
 - A-Z letter tabs + scrollable name chips above the search bar let staff tap a name directly.
 - Search is case-insensitive; IDs stored as lowercase.
+- Searching an unknown name offers "Add name only" (no drink) alongside the one-tap tracking button.
 - After selecting a name the dropdown closes and `justRecorded` is reset to `false`.
 
 **Quick start**
@@ -100,7 +101,7 @@ The single `App` component drives everything via local React state:
 - If the last drink was within `confirmPct`% of the waiting window, a confirmation popup appears before saving.
 - On save, `justRecorded = true` triggers a green "Recorded" banner showing the next-allowed time.
 
-**Waiting-time warnings** (three states)
+**Waiting-time warnings** (three states; a 15-second tick keeps the countdown current)
 - **Green** — shown immediately after logging (justRecorded = true). Clears when another user is searched.
 - **Red** — shown when the user is searched and they are within the wait window (> almostReadyPct% remaining).
 - **Yellow/amber** — shown when the user is searched and the wait is almost over (≤ almostReadyPct% remaining).
@@ -112,7 +113,7 @@ The single `App` component drives everything via local React state:
 - 6-hour rolling bar chart: 12 × 30-minute buckets via Recharts. Dark/light bar colours adapt to theme.
 
 **Settings modal** (gear icon, top-right)
-- Adjust waiting time (minutes).
+- Adjust waiting time (minutes). Number settings (`NumberSetting`) save on blur or Enter, not per keystroke.
 - Adjust Almost Ready threshold % and Confirm threshold %.
 - Toggle light/dark theme.
 - **Cloud Sync (Supabase)** — connect multiple devices via Project URL, Publishable/Anon Key, Room Code, and Passphrase (`deriveRoomId` derives a 64-char hex `x-room-id` header via PBKDF2-SHA256 for room-scoped RLS). Includes a "?" setup modal with copyable SQL matching `supabase/schema.sql`.
@@ -157,6 +158,8 @@ const inputCls = 'w-full min-w-0 rounded-xl border border-gray-300 bg-white px-4
 
 ### Modal render order (all `fixed inset-0`)
 
+Popups use `modalCard` (solid background), not `card`. Add new ones to `closeTopPopup` so Escape and scroll locking work.
+
 | z-index | Modal | State flag |
 |---|---|---|
 | z-50 | Settings / config | `showConfig` |
@@ -165,6 +168,8 @@ const inputCls = 'w-full min-w-0 rounded-xl border border-gray-300 bg-white px-4
 | z-[60] | Import modal | `showImport` |
 | z-[60] | Encryption help | `showEncryptHelp` |
 | z-[60] | Supabase setup help | `showSupabaseHelp` |
+| z-[60] | Rename user | `renameTarget` |
+| z-[60] | Delete user confirm | `deleteTarget` |
 | (inline) | "Add another drink?" confirm | `showConfirm` |
 
 ### Deployment
