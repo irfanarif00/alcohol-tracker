@@ -1487,6 +1487,7 @@ export default function App() {
 
   // Handle suggestion selection
   const handleSuggestionClick = (suggestion) => {
+    document.activeElement?.blur(); // hide the phone keyboard
     handleSearch(suggestion);
   };
 
