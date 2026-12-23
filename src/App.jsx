@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { formatDistanceToNow, subHours, subMinutes, differenceInMinutes, addMinutes, format } from 'date-fns';
-import { Download, Upload, Settings, X, CheckCircle2, Clock, AlertTriangle, Sun, Moon, RotateCcw, Trash2, HelpCircle, Eye, EyeOff, Cloud, CloudOff, RefreshCw, Check, Copy } from 'lucide-react';
+import { Download, Upload, Settings, X, CheckCircle2, Clock, AlertTriangle, Sun, Moon, RotateCcw, Trash2, HelpCircle, Eye, EyeOff, Cloud, CloudOff, RefreshCw, Check, Copy, Pencil } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, LabelList } from 'recharts';
 import { createClient } from '@supabase/supabase-js';
 
@@ -445,11 +445,13 @@ const saveLastResetAtForRoom = (roomId, isoTimestamp) => {
   } catch { /* ignore */ }
 };
 
-// Per-user deletion markers, so Cloud Sync doesn't bring deleted users back.
-// Stored locally as { [roomId]: { [userId]: { at, pending } } } and in the cloud
-// as a zero-amount row in the records table whose id marks it as a deletion.
+// Per-user deletion/rename markers, so Cloud Sync doesn't bring old names back.
+// Stored locally as { [roomId]: { [userId]: { at, pending, to? } } } and in the
+// cloud as a zero-amount row in the records table with a marker id. `to` is set
+// when the user was renamed rather than deleted.
 const DELETED_USERS_KEY = 'deletedUsers';
 const DELETION_ID_TAG = ':deleted:';
+const RENAME_ID_TAG = ':renamed-to:';
 
 const isDeletionRow = (row) => String(row?.id || '').includes(DELETION_ID_TAG);
 
@@ -461,24 +463,62 @@ const getDeletions = () => {
   }
 };
 
-const saveDeletion = (roomId, userId, at, pending) => {
+const saveDeletion = (roomId, userId, at, pending, to) => {
   const all = getDeletions();
-  all[roomId] = { ...all[roomId], [userId]: { at, pending } };
+  all[roomId] = { ...all[roomId], [userId]: { at, pending, to } };
   localStorage.setItem(DELETED_USERS_KEY, JSON.stringify(all));
 };
 
-// Remove a user's records up to the deletion time; anything newer is kept
-const removeUserUpTo = (users, userId, atIso) => {
+// Take a user's records up to the given time out of their name: moved to `to`
+// when renaming, otherwise removed. Anything newer is kept.
+const removeUserUpTo = (users, userId, atIso, to) => {
   const { [userId]: records, ...rest } = users;
   if (!records) return users;
-  const kept = records.filter((r) => new Date(r.timestamp) > new Date(atIso));
-  return kept.length > 0 ? { ...rest, [userId]: kept } : rest;
+  const isOld = (r) => new Date(r.timestamp) <= new Date(atIso);
+  const kept = records.filter((r) => !isOld(r));
+  const next = kept.length > 0 ? { ...rest, [userId]: kept } : rest;
+  return to ? normalizeAndMerge(next, { [to]: records.filter(isOld) }) : next;
 };
 
-// Upload deletions made on this device that the cloud doesn't have yet
+// Copy a user's cloud records to their new name, including any added by other
+// devices that this one hasn't seen yet
+const copyCloudRecords = async (client, roomId, from, to, at) => {
+  const rows = [];
+  const pageSize = 1000;
+  while (true) {
+    const { data: page, error } = await client
+      .from('alcohol_tracker_records')
+      .select('id, amount, recorded_at')
+      .eq('room_id', roomId)
+      .eq('user_id', from)
+      .lte('recorded_at', at)
+      .order('id', { ascending: true })
+      .range(rows.length, rows.length + pageSize - 1);
+    if (error) throw error;
+    rows.push(...(page || []));
+    if (!page || page.length < pageSize) break;
+  }
+  const copies = rows.filter((row) => !isDeletionRow(row)).map((row) => ({
+    id: buildRecordId(roomId, to, row.recorded_at, row.amount),
+    room_id: roomId,
+    user_id: to,
+    amount: Number(row.amount),
+    recorded_at: row.recorded_at,
+  }));
+  if (copies.length === 0) return;
+  const { error } = await client
+    .from('alcohol_tracker_records')
+    .upsert(copies, { onConflict: 'id', ignoreDuplicates: true });
+  if (error) throw error;
+};
+
+// Upload deletions and renames made on this device, oldest first
 const pushPendingDeletions = async (client, roomId) => {
-  const pending = Object.entries(getDeletions()[roomId] || {}).filter(([, d]) => d.pending);
-  for (const [userId, { at }] of pending) {
+  const pending = Object.entries(getDeletions()[roomId] || {})
+    .filter(([, d]) => d.pending)
+    .sort(([, a], [, b]) => new Date(a.at) - new Date(b.at));
+  for (const [userId, { at, to }] of pending) {
+    if (to) await copyCloudRecords(client, roomId, userId, to, at);
     const { error: delErr } = await client
       .from('alcohol_tracker_records')
       .delete()
@@ -490,7 +530,7 @@ const pushPendingDeletions = async (client, roomId) => {
       .from('alcohol_tracker_records')
       .upsert(
         {
-          id: `${roomId.slice(0, 16)}${DELETION_ID_TAG}${userId}`,
+          id: `${roomId.slice(0, 16)}${DELETION_ID_TAG}${userId}${to ? RENAME_ID_TAG + to : ''}`,
           room_id: roomId,
           user_id: userId,
           amount: 0,
@@ -499,8 +539,8 @@ const pushPendingDeletions = async (client, roomId) => {
         { onConflict: 'id' }
       );
     if (markErr) throw markErr;
-    // Leave it pending if the user was deleted again while this was uploading
-    if (getDeletions()[roomId]?.[userId]?.at === at) saveDeletion(roomId, userId, at, false);
+    // Leave it pending if the user was changed again while this was uploading
+    if (getDeletions()[roomId]?.[userId]?.at === at) saveDeletion(roomId, userId, at, false, to);
   }
   return pending.length;
 };
@@ -579,6 +619,9 @@ export default function App() {
   const [showConfig, setShowConfig] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null); // user ID awaiting delete confirmation
+  const [renameTarget, setRenameTarget] = useState(null); // user ID being renamed
+  const [renameInput, setRenameInput] = useState('');
+  const [renameError, setRenameError] = useState('');
   const [resetConfirm, setResetConfirm] = useState(null); // null | 'defaults' | 'data'
   const [showEncryptPrompt, setShowEncryptPrompt] = useState(false);
   const [showEncryptHelp, setShowEncryptHelp] = useState(false);
@@ -694,15 +737,21 @@ export default function App() {
     }
   };
 
-  // Drop a deleted user from this device's data and from the screen
-  const removeUserLocally = (id, atIso) => {
-    const users = removeUserUpTo(getStoredUsers(), id, atIso);
+  // Apply a deletion or rename to this device's data and to the screen
+  const removeUserLocally = (id, atIso, to) => {
+    const users = removeUserUpTo(getStoredUsers(), id, atIso, to);
     saveUsers(users);
     setAllUserIds(Object.keys(users).sort());
     setSuggestions((prev) => prev.filter((name) => name !== id || users[id]));
     if (currentUserRef.current !== id) return;
     if (users[id]) {
       setRecords(users[id]);
+    } else if (to && users[to]) {
+      // Renamed: stay on the same person under their new name
+      currentUserRef.current = to;
+      setCurrentUser(to);
+      setRecords(users[to]);
+      setUserId(to);
     } else {
       currentUserRef.current = null;
       setCurrentUser(null);
@@ -765,9 +814,6 @@ export default function App() {
       }
 
       const pushed = await pushPendingDeletions(client, roomId);
-      if (pushed > 0) {
-        session.channel.send({ type: 'broadcast', event: 'user_deleted', payload: {} }).catch(() => {});
-      }
       const deletionsBefore = localStorage.getItem(DELETED_USERS_KEY);
 
       const remoteRows = [];
@@ -799,8 +845,9 @@ export default function App() {
         const at = new Date(row.recorded_at).toISOString();
         const known = getDeletions()[roomId]?.[key];
         if (!key || (known && new Date(known.at) >= new Date(at))) return;
-        saveDeletion(roomId, key, at, false);
-        removeUserLocally(key, at);
+        const to = String(row.id).split(RENAME_ID_TAG)[1];
+        saveDeletion(roomId, key, at, false, to);
+        removeUserLocally(key, at, to);
       });
       const deletionsApplied = localStorage.getItem(DELETED_USERS_KEY);
 
@@ -845,6 +892,10 @@ export default function App() {
           .from('alcohol_tracker_records')
           .upsert(chunk, { onConflict: 'id', ignoreDuplicates: true });
         if (upsertErr) throw upsertErr;
+      }
+      // Tell other devices only now, so renamed records are already there
+      if (pushed > 0) {
+        session.channel.send({ type: 'broadcast', event: 'user_deleted', payload: {} }).catch(() => {});
       }
       if (cloudSessionRef.current !== session) return;
       // A user was deleted while we were uploading: don't merge them back in
@@ -1433,6 +1484,33 @@ export default function App() {
     setShowConfirm(false);
     setJustRecorded(true);
     pushRecordToCloud(id, newRecord);
+  };
+
+  const openRename = () => {
+    setRenameTarget(currentUser);
+    setRenameInput(currentUser);
+    setRenameError('');
+  };
+
+  const handleRenameUser = (e) => {
+    e.preventDefault();
+    const from = renameTarget;
+    const to = normalizeId(renameInput);
+    if (!from || !to) return;
+    if (to !== from) {
+      // Renaming onto someone else would mix two people's drinks
+      if (getStoredUsers()[to]) {
+        setRenameError(`"${to}" is already taken.`);
+        return;
+      }
+      const at = new Date().toISOString();
+      const session = cloudSessionRef.current;
+      if (session) saveDeletion(session.roomId, from, at, true, to);
+      removeUserLocally(from, at, to);
+      setSelectedLetter('all');
+      syncRoomWithSupabase();
+    }
+    setRenameTarget(null);
   };
 
   // Permanently delete one user and their records
@@ -2255,6 +2333,36 @@ export default function App() {
         </div>
       )}
 
+      {renameTarget && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
+          <form onSubmit={handleRenameUser} role="dialog" aria-modal="true" aria-labelledby="rename-user-title" className={`${card} w-full max-w-sm bg-white p-5 dark:bg-gray-800`}>
+            <h2 id="rename-user-title" className="font-serif text-xl font-semibold text-gray-900 dark:text-white">Edit name</h2>
+            <input
+              type="text"
+              value={renameInput}
+              onChange={(e) => { setRenameInput(e.target.value); setRenameError(''); }}
+              onFocus={(e) => e.target.select()}
+              autoFocus
+              aria-label="New name"
+              className={`${inputCls} mt-3`}
+            />
+            {renameError && <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">{renameError}</p>}
+            <div className="mt-4 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setRenameTarget(null)}
+                className="flex-1 rounded-xl border border-gray-300 px-5 py-3 font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
+              >
+                Cancel
+              </button>
+              <button type="submit" disabled={!renameInput.trim()} className={`${primaryBtn} flex-1 disabled:opacity-50`}>
+                Save
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {deleteTarget && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
           <div role="dialog" aria-modal="true" aria-labelledby="delete-user-title" className={`${card} w-full max-w-sm bg-white p-5 dark:bg-gray-800`}>
@@ -2473,8 +2581,17 @@ export default function App() {
               {/* Add Record Form */}
               {currentUser && (
                 <div className={`${card} mb-6 p-5`}>
-                  <h2 className="mb-3 font-serif text-xl font-semibold text-gray-900 dark:text-white">
+                  <h2 className="mb-3 flex flex-wrap items-center gap-x-1.5 font-serif text-xl font-semibold text-gray-900 dark:text-white">
                     Add record <span className="font-sans text-base font-normal text-gray-500 dark:text-gray-400">· {currentUser}</span>
+                    <button
+                      type="button"
+                      onClick={openRename}
+                      className="-my-2 rounded-lg p-2 text-gray-500 transition-colors hover:bg-gray-200 hover:text-gray-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-white"
+                      title="Edit name"
+                      aria-label={`Edit name ${currentUser}`}
+                    >
+                      <Pencil size={16} aria-hidden="true" />
+                    </button>
                   </h2>
                   <form onSubmit={handleAddRecord} className="flex flex-col gap-2 sm:flex-row">
                     <input

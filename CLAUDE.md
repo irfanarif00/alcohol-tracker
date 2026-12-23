@@ -59,7 +59,7 @@ A client-only single-page PWA: **Vite + React 18 + Tailwind CSS** (with optional
 | `confirmPct` | integer 1–99 | % of wait remaining at which a confirmation popup appears (default 89) |
 | `theme` | `'light'` \| `'dark'` | Persisted theme preference |
 | `supabaseConfig` | `{ enabled: boolean, url: string, anonKey: string, roomCode: string, passphrase: string }` | Optional Supabase Cloud Sync configuration |
-| `deletedUsers` | `{ [roomId: string]: { [userId: string]: { at: ISOString, pending: boolean } } }` | Per-user deletions seen or awaiting upload |
+| `deletedUsers` | `{ [roomId: string]: { [userId: string]: { at: ISOString, pending: boolean, to?: string } } }` | Per-user deletions and renames seen or awaiting upload |
 | `supabaseLastResetAt` | `{ [roomId: string]: ISOString }` | Tracks the latest remote `reset_at` timestamp seen per room |
 
 All reads/writes go through helpers at the top of `App.jsx`:
@@ -88,6 +88,10 @@ The single `App` component drives everything via local React state:
 **Deleting a user**
 - A "Delete user" button at the bottom of the page (only when a user is selected) opens a confirmation popup (`deleteTarget`).
 - With Cloud Sync, `deletedUsers` (localStorage) queues the deletion, and a zero-amount row whose id contains `:deleted:` in `alcohol_tracker_records` tells other devices to remove that user's records up to that time. Sync must skip these rows when reading records.
+
+**Renaming a user**
+- A pencil button beside the name in the "Add record" heading opens a popup (`renameTarget`). Names already in use are rejected.
+- With Cloud Sync, this reuses the deletion marker with `:renamed-to:<name>` in its id: cloud records are copied to the new name, and other devices move their local records instead of removing them.
 
 **Logging a drink**
 - Amount field accepts up to 2 decimal places.
