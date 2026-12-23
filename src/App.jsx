@@ -50,6 +50,47 @@ const DEFAULT_WAITING_MINUTES = 60;
 const DEFAULT_ALMOST_READY_PCT = 11;
 const DEFAULT_CONFIRM_PCT = 89;
 
+// Amount logged by "Quick start" (records can't be edited, so keep it a plain 1)
+const QUICK_START_AMOUNT = 1;
+
+// Guest names: an alliterative "adjective animal" pair (e.g. "happy hippo").
+// Words are short, concrete, easy to spell and say, and kind to the person named.
+const GUEST_NAME_WORDS = {
+  b: [['bold', 'brave', 'bright', 'bouncy'], ['bear', 'beaver', 'bison', 'bunny']],
+  c: [['calm', 'clever', 'cosy', 'cheery'], ['cat', 'camel', 'crab', 'koala']],
+  d: [['daring', 'dapper', 'dandy'], ['dolphin', 'duck', 'deer', 'dingo']],
+  f: [['funny', 'fancy', 'friendly', 'fuzzy'], ['fox', 'frog', 'falcon', 'ferret']],
+  g: [['gentle', 'glad', 'golden', 'groovy'], ['goose', 'gecko', 'goat', 'gorilla']],
+  h: [['happy', 'handy', 'honest', 'humble'], ['hippo', 'hedgehog', 'horse', 'hawk']],
+  j: [['jolly', 'jazzy', 'jaunty'], ['jaguar', 'jellyfish', 'giraffe']],
+  l: [['lucky', 'lively', 'loyal'], ['lion', 'llama', 'lemur', 'lobster']],
+  m: [['merry', 'mighty', 'mellow'], ['monkey', 'moose', 'meerkat', 'mole']],
+  p: [['proud', 'polite', 'perky', 'plucky'], ['panda', 'penguin', 'parrot', 'puffin']],
+  r: [['rapid', 'rosy', 'ready'], ['rabbit', 'raccoon', 'robin', 'raven']],
+  s: [['sunny', 'snappy', 'silver', 'super'], ['seal', 'swan', 'sloth', 'squid']],
+  t: [['tidy', 'trusty', 'tiny'], ['tiger', 'turtle', 'toucan', 'turkey']],
+  w: [['witty', 'warm', 'wise'], ['wolf', 'walrus', 'whale', 'wombat']],
+};
+
+const pickRandom = (list) => list[Math.floor(Math.random() * list.length)];
+
+// Pick a name not already taken, preferring an animal nobody else has so that
+// guests stay easy to tell apart.
+const generateGuestName = (takenIds) => {
+  const taken = new Set(takenIds);
+  const usedAnimals = new Set(takenIds.map((id) => id.split(' ')[1]));
+  const free = Object.values(GUEST_NAME_WORDS)
+    .flatMap(([adjectives, animals]) =>
+      adjectives.flatMap((adjective) => animals.map((animal) => ({ name: `${adjective} ${animal}`, animal }))))
+    .filter(({ name }) => !taken.has(name));
+  const fresh = free.filter(({ animal }) => !usedAnimals.has(animal));
+  if (free.length > 0) return pickRandom(fresh.length > 0 ? fresh : free).name;
+  // Every combination is taken: number a repeat
+  let n = 2;
+  while (taken.has(`happy hippo ${n}`)) n += 1;
+  return `happy hippo ${n}`;
+};
+
 const calculateRecentConsumption = (records, hoursAgo) => {
   const now = new Date();
   const cutoffTime = subHours(now, hoursAgo);
@@ -1259,6 +1300,26 @@ export default function App() {
     pushRecordToCloud(currentUser, newRecord);
   };
 
+  // Create a guest with a generated name, log one drink and start their timer
+  const handleQuickStart = () => {
+    const users = getStoredUsers();
+    const id = generateGuestName(Object.keys(users));
+    const newRecord = { timestamp: new Date().toISOString(), amount: QUICK_START_AMOUNT };
+    users[id] = [newRecord];
+    saveUsers(users);
+    setAllUserIds(Object.keys(users).sort());
+    setSelectedLetter('all');
+    setCurrentUser(id);
+    setRecords(users[id]);
+    setUserId(id);
+    setAmount('');
+    setIsInputActive(false);
+    setShowNewUserPrompt(false);
+    setShowConfirm(false);
+    setJustRecorded(true);
+    pushRecordToCloud(id, newRecord);
+  };
+
   // Add new consumption record — confirm first if the last drink was very recent
   const handleAddRecord = (e) => {
     e.preventDefault();
@@ -2125,6 +2186,11 @@ export default function App() {
           <div className={hasRecords ? 'md:grid md:grid-cols-2 md:gap-6 md:items-start' : ''}>
             {/* Controls column */}
             <div>
+              <button type="button" onClick={handleQuickStart} className={`${primaryBtn} mb-6 w-full`}>
+                <Clock size={18} aria-hidden="true" />
+                Quick start new guest · {QUICK_START_AMOUNT} drink
+              </button>
+
               {/* Quick name selector: A–Z filter + tappable name chips */}
               {allUserIds.length > 0 && (
                 <div className="mb-6">
@@ -2211,7 +2277,7 @@ export default function App() {
                 <div className="mb-6 flex gap-3 rounded-2xl border border-green-200 bg-green-50 p-4 text-green-800 dark:border-green-800/70 dark:bg-green-900/25 dark:text-green-200">
                   <CheckCircle2 className="mt-0.5 shrink-0" size={20} />
                   <div>
-                    <p className="font-semibold">Amount recorded</p>
+                    <p className="font-semibold">Amount recorded for <span className="text-lg">{currentUser}</span></p>
                     <p className="text-sm opacity-90">
                       The next drink can be taken at <span className="font-medium">{nextAllowedTime}</span> (about {waitingTimeNeeded} min from now).
                     </p>

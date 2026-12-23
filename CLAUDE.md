@@ -80,6 +80,10 @@ The single `App` component drives everything via local React state:
 - Search is case-insensitive; IDs stored as lowercase.
 - After selecting a name the dropdown closes and `justRecorded` is reset to `false`.
 
+**Quick start**
+- The "Quick start new guest" button creates a user with a generated alliterative "adjective animal" name (`generateGuestName`, word lists in `GUEST_NAME_WORDS`), logs `QUICK_START_AMOUNT` (1) drink and starts the waiting timer in one tap.
+- Names never collide with existing IDs, and unused animals are preferred.
+
 **Logging a drink**
 - Amount field accepts up to 2 decimal places.
 - Preset buttons (0.25, 0.5, 0.75, 0.8, 0.9, 1, 1.2, 1.5) replace the field value when tapped.
