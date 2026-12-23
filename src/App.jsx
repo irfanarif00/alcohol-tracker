@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { subHours, subMinutes, addMinutes, format, isToday, isThisYear } from 'date-fns';
-import { Download, Upload, Settings, X, CheckCircle2, Clock, AlertTriangle, Sun, Moon, RotateCcw, Trash2, HelpCircle, Eye, EyeOff, Cloud, CloudOff, RefreshCw, Check, Copy, Pencil } from 'lucide-react';
+import { Download, Upload, Settings, X, CheckCircle2, Clock, AlertTriangle, Sun, Moon, RotateCcw, Trash2, HelpCircle, Eye, EyeOff, Cloud, CloudOff, RefreshCw, Check, Copy, Pencil, Minus, Plus } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, LabelList } from 'recharts';
 import { createClient } from '@supabase/supabase-js';
 
@@ -50,8 +50,13 @@ const DEFAULT_WAITING_MINUTES = 60;
 const DEFAULT_ALMOST_READY_PCT = 11;
 const DEFAULT_CONFIRM_PCT = 89;
 
-// Amount logged by "Quick start" (records can't be edited, so keep it a plain 1)
-const QUICK_START_AMOUNT = 1;
+// Amount logged by the one-tap buttons until changed at the top of the page
+const DEFAULT_DRINK_AMOUNT = 1;
+
+const getStoredDefaultDrink = () => {
+  const n = parseFloat(localStorage.getItem('defaultDrink'));
+  return n > 0 ? n : DEFAULT_DRINK_AMOUNT;
+};
 
 // Guest names: an alliterative "adjective animal" pair (e.g. "happy hippo").
 // Words are short, concrete, easy to spell and say, and kind to the person named.
@@ -315,6 +320,48 @@ function NumberSetting({ value, min, max, onSave, label }) {
       aria-label={label}
       className={`${inputCls.replace('w-full', 'w-24 shrink-0')} tabular-nums`}
     />
+  );
+}
+
+// Default drink amount: type any value, or step through the presets. Valid input
+// applies straight away so a one-tap button never uses a stale amount.
+function DefaultDrinkControl({ value, onChange }) {
+  const [draft, setDraft] = useState(null); // text being typed, or null when not editing
+  const step = (n) => { setDraft(null); onChange(n); };
+  const lower = AMOUNT_PRESETS.filter((n) => n < value).pop();
+  const higher = AMOUNT_PRESETS.find((n) => n > value);
+  const stepBtn = 'flex w-11 shrink-0 items-center justify-center text-gray-600 transition-colors hover:bg-gray-100 disabled:opacity-30 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-600 dark:text-gray-300 dark:hover:bg-gray-700';
+  return (
+    <div className="mb-3 flex items-center justify-between gap-3">
+      <label htmlFor="default-drink" className="text-sm font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+        Default drink
+      </label>
+      <div className="flex h-11 overflow-hidden rounded-xl border border-gray-300 bg-white dark:border-gray-600 dark:bg-gray-900">
+        <button type="button" disabled={!lower} onClick={() => step(lower)} aria-label="Smaller default drink" className={stepBtn}>
+          <Minus size={16} aria-hidden="true" />
+        </button>
+        <input
+          id="default-drink"
+          type="number"
+          inputMode="decimal"
+          min="0.01"
+          step="0.01"
+          value={draft ?? String(value)}
+          onFocus={(e) => e.target.select()}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            const n = Math.round(parseFloat(e.target.value) * 100) / 100;
+            if (n > 0) onChange(n);
+          }}
+          onBlur={() => setDraft(null)}
+          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+          className="no-spinner w-16 border-x border-gray-200 bg-transparent text-center text-base tabular-nums text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-600 dark:border-gray-700 dark:text-gray-100"
+        />
+        <button type="button" disabled={!higher} onClick={() => step(higher)} aria-label="Larger default drink" className={stepBtn}>
+          <Plus size={16} aria-hidden="true" />
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -655,6 +702,7 @@ export default function App() {
   const [waitingMinutes, setWaitingMinutes] = useState(getStoredWaitingTime());
   const [almostReadyPct, setAlmostReadyPct] = useState(() => getStoredPct('almostReadyPct', 11));
   const [confirmPct, setConfirmPct] = useState(() => getStoredPct('confirmPct', 89));
+  const [defaultDrink, setDefaultDrink] = useState(getStoredDefaultDrink);
   const [suggestions, setSuggestions] = useState([]);
   const [isInputActive, setIsInputActive] = useState(false);
   const [allUserIds, setAllUserIds] = useState([]);
@@ -1520,12 +1568,17 @@ export default function App() {
     pushRecordToCloud(currentUser, newRecord);
   };
 
-  // Log one drink for a new name and start their timer. Uses the typed name, or
+  const handleDefaultDrinkChange = (n) => {
+    setDefaultDrink(n);
+    localStorage.setItem('defaultDrink', String(n));
+  };
+
+  // Log the default drink for a new name and start their timer. Uses the typed name, or
   // generates one for a guest.
   const handleQuickStart = (name) => {
     const users = getStoredUsers();
     const id = name ? normalizeId(name) : generateGuestName(Object.keys(users));
-    const newRecord = { timestamp: new Date().toISOString(), amount: QUICK_START_AMOUNT };
+    const newRecord = { timestamp: new Date().toISOString(), amount: defaultDrink };
     users[id] = [...(users[id] || []), newRecord];
     saveUsers(users);
     setAllUserIds(Object.keys(users).sort());
@@ -1615,6 +1668,7 @@ export default function App() {
     localStorage.setItem('almostReadyPct', String(DEFAULT_ALMOST_READY_PCT));
     setConfirmPct(DEFAULT_CONFIRM_PCT);
     localStorage.setItem('confirmPct', String(DEFAULT_CONFIRM_PCT));
+    handleDefaultDrinkChange(DEFAULT_DRINK_AMOUNT);
     setResetConfirm(null);
     pushSettingsToCloud(nextSettings);
   };
@@ -1807,6 +1861,8 @@ export default function App() {
   const filteredUserIds = selectedLetter === 'all'
     ? allUserIds
     : allUserIds.filter((id) => firstLetterOf(id) === selectedLetter);
+
+  const defaultDrinkLabel = `${defaultDrink} ${defaultDrink > 1 ? 'drinks' : 'drink'}`;
 
   // The typed name, if nobody has it yet
   const typedId = normalizeId(userId);
@@ -2094,7 +2150,7 @@ export default function App() {
                 <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
                   {resetConfirm === 'data'
                     ? 'This permanently deletes all users and their records. This cannot be undone.'
-                    : `Waiting time and thresholds will return to their defaults (${DEFAULT_WAITING_MINUTES} min, ${DEFAULT_ALMOST_READY_PCT}% / ${DEFAULT_CONFIRM_PCT}%).`}
+                    : `Waiting time, thresholds and default drink will return to their defaults (${DEFAULT_WAITING_MINUTES} min, ${DEFAULT_ALMOST_READY_PCT}% / ${DEFAULT_CONFIRM_PCT}%, ${DEFAULT_DRINK_AMOUNT} drink).`}
                 </p>
               </div>
             </div>
@@ -2516,9 +2572,10 @@ export default function App() {
           <div className={hasRecords ? 'md:grid md:grid-cols-2 md:gap-6 md:items-start' : ''}>
             {/* Controls column */}
             <div>
+              <DefaultDrinkControl value={defaultDrink} onChange={handleDefaultDrinkChange} />
               <button type="button" onClick={() => handleQuickStart()} className={`${primaryBtn} mb-6 w-full`}>
                 <Clock size={18} aria-hidden="true" />
-                Quick start new guest · {QUICK_START_AMOUNT} drink
+                Quick start new guest · {defaultDrinkLabel}
               </button>
 
               {/* Quick name selector: A–Z filter + tappable name chips */}
@@ -2588,7 +2645,7 @@ export default function App() {
                   <div className="mt-2 space-y-2">
                     <button type="button" onClick={() => handleQuickStart(typedNewId)} className={`${primaryBtn} w-full`}>
                       <Clock size={18} className="shrink-0" aria-hidden="true" />
-                      <span className="min-w-0 break-words">Add {typedNewId} · track {QUICK_START_AMOUNT} drink</span>
+                      <span className="min-w-0 break-words">Add {typedNewId} · track {defaultDrinkLabel}</span>
                     </button>
                     <button
                       type="button"

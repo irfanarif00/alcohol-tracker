@@ -57,6 +57,7 @@ A client-only single-page PWA: **Vite + React 18 + Tailwind CSS** (with optional
 | `waitingTime` | integer minutes | Time to enforce between drinks (default 60) |
 | `almostReadyPct` | integer 1–99 | % of wait remaining at which warning turns yellow (default 11) |
 | `confirmPct` | integer 1–99 | % of wait remaining at which a confirmation popup appears (default 89) |
+| `defaultDrink` | number > 0 | Amount logged by the one-tap buttons (default 1); this device only |
 | `theme` | `'light'` \| `'dark'` | Persisted theme preference |
 | `supabaseConfig` | `{ enabled: boolean, url: string, anonKey: string, roomCode: string, passphrase: string }` | Optional Supabase Cloud Sync configuration |
 | `deletedUsers` | `{ [roomId: string]: { [userId: string]: { at: ISOString, pending: boolean, to?: string } } }` | Per-user deletions and renames seen or awaiting upload |
@@ -82,9 +83,10 @@ The single `App` component drives everything via local React state:
 - After selecting a name the dropdown closes and `justRecorded` is reset to `false`.
 
 **Quick start**
-- The "Quick start new guest" button creates a user with a generated alliterative "adjective animal" name (`generateGuestName`, word lists in `GUEST_NAME_WORDS`), logs `QUICK_START_AMOUNT` (1) drink and starts the waiting timer in one tap.
+- The "Quick start new guest" button creates a user with a generated alliterative "adjective animal" name (`generateGuestName`, word lists in `GUEST_NAME_WORDS`), logs the default drink and starts the waiting timer in one tap.
+- The "Default drink" control above it (`DefaultDrinkControl`) sets that amount: type a value or step through the presets. Stored per device in `defaultDrink`, not synced.
 - Names never collide with existing IDs, and unused animals are preferred.
-- Typing a name nobody has into the search box shows an "Add <name> · track 1 drink" button that does the same for that name. Below it, "Add name only" creates the user without a drink. Both appear while typing, with no need to press Search.
+- Typing a name nobody has into the search box shows an "Add <name> · track N drink" button that does the same for that name. Below it, "Add name only" creates the user without a drink. Both appear while typing, with no need to press Search.
 
 **Deleting a user**
 - A "Delete user" button at the bottom of the page (only when a user is selected) opens a confirmation popup (`deleteTarget`).

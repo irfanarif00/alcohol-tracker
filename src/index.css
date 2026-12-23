@@ -32,3 +32,15 @@ body {
     touch-action: manipulation;
   }
 }
+
+/* Number field with its own − / + buttons */
+.no-spinner {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.no-spinner::-webkit-inner-spin-button,
+.no-spinner::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
